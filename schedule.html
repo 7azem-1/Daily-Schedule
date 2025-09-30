@@ -1,0 +1,344 @@
+import React, { useEffect, useState } from "react";
+
+// DailyLogger.jsx
+// Single-file React component (Tailwind CSS for styling)
+// Usage: import DailyLogger from './DailyLogger' and render <DailyLogger />
+// Persistence: localStorage under key 'daily-logger-entries'
+
+export default function DailyLogger() {
+  const LS_KEY = "daily-logger-entries-v1";
+
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [title, setTitle] = useState("");
+  const [duration, setDuration] = useState(0); // minutes
+  const [category, setCategory] = useState("عام");
+  const [notes, setNotes] = useState("");
+  const [entries, setEntries] = useState({});
+  const [filter, setFilter] = useState("");
+
+  useEffect(() => {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) {
+      try {
+        setEntries(JSON.parse(raw));
+      } catch (e) {
+        console.error("Failed to parse entries from localStorage", e);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(LS_KEY, JSON.stringify(entries));
+  }, [entries]);
+
+  function addEntry(e) {
+    e && e.preventDefault();
+    if (!title.trim()) return;
+
+    const newEntry = {
+      id: Date.now().toString(),
+      title: title.trim(),
+      duration: Number(duration) || 0,
+      category: category || "عام",
+      notes: notes.trim(),
+      done: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    setEntries((prev) => {
+      const day = prev[date] ? [...prev[date]] : [];
+      return { ...prev, [date]: [newEntry, ...day] };
+    });
+
+    // reset small fields
+    setTitle("");
+    setDuration(0);
+    setNotes("");
+  }
+
+  function toggleDone(day, id) {
+    setEntries((prev) => {
+      const copy = { ...prev };
+      copy[day] = copy[day].map((it) => (it.id === id ? { ...it, done: !it.done } : it));
+      return copy;
+    });
+  }
+
+  function removeEntry(day, id) {
+    setEntries((prev) => {
+      const copy = { ...prev };
+      copy[day] = copy[day].filter((it) => it.id !== id);
+      if (copy[day].length === 0) delete copy[day];
+      return copy;
+    });
+  }
+
+  function clearDay(day) {
+    const ok = window.confirm("عايز تمس كل حاجات اليوم ده؟");
+    if (!ok) return;
+    setEntries((prev) => {
+      const copy = { ...prev };
+      delete copy[day];
+      return copy;
+    });
+  }
+
+  function exportJSON() {
+    const blob = new Blob([JSON.stringify(entries, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "daily-logger.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function importJSON(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        setEntries(parsed);
+      } catch (e) {
+        alert("فشل استيراد الملف — تأكد إنه JSON صحيح");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  const dayList = Object.keys(entries).sort((a, b) => (a < b ? 1 : -1));
+
+  // simple stats for selected date
+  const stats = (d) => {
+    const day = entries[d] || [];
+    const total = day.reduce((s, it) => s + (Number(it.duration) || 0), 0);
+    const doneCount = day.filter((it) => it.done).length;
+    return { total, count: day.length, doneCount };
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 p-6 flex items-start justify-center">
+      <div className="w-full max-w-4xl bg-white rounded-2xl shadow-lg p-6">
+        <header className="flex items-center justify-between mb-6">
+          <h1 className="text-2xl font-semibold">Daily Logger — سجّل يومك</h1>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={exportJSON}
+              className="px-3 py-1 border rounded-lg text-sm hover:bg-gray-100"
+            >
+              تصدير
+            </button>
+            <label className="px-3 py-1 border rounded-lg text-sm hover:bg-gray-100 cursor-pointer">
+              استيراد
+              <input
+                type="file"
+                accept="application/json"
+                onChange={(e) => importJSON(e.target.files && e.target.files[0])}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </header>
+
+        <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* LEFT: form */}
+          <section className="col-span-1 bg-gray-50 p-4 rounded-xl">
+            <form onSubmit={addEntry} className="space-y-3">
+              <label className="block text-sm">التاريخ</label>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full p-2 rounded-md border"
+              />
+
+              <label className="block text-sm">العنوان</label>
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="مثال: مذاكرة ماث"
+                className="w-full p-2 rounded-md border"
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-sm">مدة (دقايق)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value)}
+                    className="w-full p-2 rounded-md border"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm">القسم</label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full p-2 rounded-md border"
+                  >
+                    <option>عام</option>
+                    <option>مذاكرة</option>
+                    <option>شغل</option>
+                    <option>لعب</option>
+                    <option>راحة</option>
+                    <option>روبلكس</option>
+                    <option>ويب</option>
+                  </select>
+                </div>
+              </div>
+
+              <label className="block text-sm">ملاحظات</label>
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full p-2 rounded-md border"
+                rows={3}
+              />
+
+              <div className="flex gap-2">
+                <button type="submit" className="flex-1 px-3 py-2 bg-black text-white rounded-lg">
+                  أضف
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitle("");
+                    setDuration(0);
+                    setNotes("");
+                  }}
+                  className="px-3 py-2 border rounded-lg"
+                >
+                  مسح
+                </button>
+              </div>
+
+              <div className="mt-4 text-xs text-gray-600">
+                ملاحظة: التخزين محلي في المتصفح. لو عايز تحتفظ بالخِرج استخدم زر تصدير.
+              </div>
+            </form>
+
+            {/* quick sample buttons */}
+            <div className="mt-6">
+              <h3 className="text-sm font-medium mb-2">اختصارات سريعة</h3>
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  onClick={() => {
+                    setTitle("مذاكرة — ساعة")
+                    setDuration(60)
+                    setCategory("مذاكرة")
+                  }}
+                  className="px-2 py-1 border rounded-md text-sm"
+                >
+                  مذاكرة 60
+                </button>
+                <button
+                  onClick={() => {
+                    setTitle("لعب أونلاين")
+                    setDuration(90)
+                    setCategory("لعب")
+                  }}
+                  className="px-2 py-1 border rounded-md text-sm"
+                >
+                  لعب 90
+                </button>
+                <button
+                  onClick={() => {
+                    setTitle("فتح روبلوكس استوديو")
+                    setDuration(45)
+                    setCategory("روبلكس")
+                  }}
+                  className="px-2 py-1 border rounded-md text-sm"
+                >
+                  روبلوكس
+                </button>
+                <button
+                  onClick={() => {
+                    setTitle("ساعات شغل ويبسايت")
+                    setDuration(120)
+                    setCategory("ويب")
+                  }}
+                  className="px-2 py-1 border rounded-md text-sm"
+                >
+                  ويب (1-2 س)
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* MIDDLE: overview */}
+          <section className="col-span-1 lg:col-span-1 bg-white p-4 rounded-xl border">
+            <h3 className="font-medium mb-3">نظرة سريعة — {date}</h3>
+            <div className="space-y-2">
+              <div className="text-sm">عدد الحاجات: {stats(date).count}</div>
+              <div className="text-sm">المجموع دقيقة: {stats(date).total} دق</div>
+              <div className="text-sm">تمت: {stats(date).doneCount} مباشرة</div>
+            </div>
+
+            <div className="mt-4">
+              <label className="block text-sm">فلتر</label>
+              <input
+                placeholder="اكتب كلمة للبحث..."
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                className="w-full p-2 rounded-md border"
+              />
+            </div>
+
+            <div className="mt-4">
+              <h4 className="text-sm font-medium mb-2">أيام محفوظة</h4>
+              <div className="flex gap-2 flex-wrap">
+                {dayList.length === 0 && <div className="text-xs text-gray-500">مفيش بيانات لحد دلوقتي</div>}
+                {dayList.map((d) => (
+                  <button
+                    key={d}
+                    onClick={() => setDate(d)}
+                    className={`px-2 py-1 rounded-md text-sm border ${d === date ? "bg-black text-white" : "bg-white"}`}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <button onClick={() => clearDay(date)} className="w-full px-3 py-2 border rounded-md">
+                مسح يوم
+              </button>
+            </div>
+          </section>
+
+          {/* RIGHT: list */}
+          <section className="col-span-1 lg:col-span-1 bg-gray-50 p-4 rounded-xl overflow-auto max-h-[60vh]">
+            <h3 className="font-medium mb-3">قائمة — {date}</h3>
+
+            {(entries[date] || []).filter((it) => (filter ? (it.title + it.notes).toLowerCase().includes(filter.toLowerCase()) : true)).map((it) => (
+              <div key={it.id} className="p-3 bg-white rounded-lg mb-3 border flex items-start justify-between">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <div className={`px-2 py-1 rounded-md text-xs border`}>{it.category}</div>
+                    <div className={`font-medium ${it.done ? 'line-through text-gray-400' : ''}`}>{it.title}</div>
+                  </div>
+                  <div className="text-xs text-gray-500">{it.duration} دق</div>
+                  {it.notes && <div className="text-xs mt-1">{it.notes}</div>}
+                  <div className="text-[10px] text-gray-400 mt-1">احتُفظ في: {new Date(it.createdAt).toLocaleString()}</div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <button onClick={() => toggleDone(date, it.id)} className="px-2 py-1 border rounded-md text-sm">{it.done ? 'غير منجز' : 'منجز'}</button>
+                  <button onClick={() => removeEntry(date, it.id)} className="px-2 py-1 border rounded-md text-sm">حذف</button>
+                </div>
+              </div>
+            ))}
+
+            {(!entries[date] || entries[date].length === 0) && <div className="text-sm text-gray-500">مفيش حاجة لليوم ده — ضيف حاجة من الشمال</div>}
+          </section>
+        </main>
+
+        <footer className="mt-6 text-xs text-gray-500">صُنع بسرعة عشان تجرب — لو عايز أحوّله لملف مستقل أو أضيف قاعدة بيانات، قولي وهنفذ.</footer>
+      </div>
+    </div>
+  );
+}
